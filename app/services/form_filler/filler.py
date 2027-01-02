@@ -179,7 +179,9 @@ def fill(
     response_text = call_model(prompt, schema, model, provider, registry=registry)
 
     # Tables come back as arrays of rows; map them to widget names
-    values = template.expand_output(json.loads(response_text), tables, groups)
+    values = template.expand_output(
+        json.loads(response_text), tables, groups, template.read_filled_fields(pdf_path)
+    )
 
     if out_path:
         write_pdf(pdf_path, values, out_path)
@@ -234,10 +236,12 @@ def write_pdf(pdf_path, values, out_path):
         for widget in page_widgets(page):
             if widget.field_type == SIGNATURE:
                 continue
+            if widget.field_name not in values:
+                continue  # no answer for this box, keep what is already in the form
             # Boxes on the ICS forms bring a Helvetica without an encoding. pypdf swaps that one
             # for é or ñ, and Chrome then shows 12 as ¹². The shared font of the form is fine.
             widget.annotation.pop("/DR", None)
-            value = values.get(widget.field_name, "")
+            value = values[widget.field_name]
             if widget.field_type == CHECKBOX:
                 value = on_state(widget) if value == "Yes" else "/Off"
             elif widget.field_type == RADIOBUTTON:

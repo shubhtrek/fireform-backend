@@ -78,6 +78,38 @@ def test_fill_maps_rows_back_to_widgets_and_writes_pdf(tmp_path):
     assert fields["Name AlphabetizedRow3"].get("/V", "") == ""
 
 
+def test_text_that_is_already_in_the_form_stays(tmp_path):
+    pdf_path, out_path = str(tmp_path / "station.pdf"), str(tmp_path / "filled.pdf")
+    typed = {
+        "Name AlphabetizedRow1": "Dispatch",
+        "Methods of Contact phone pager cell etcRow1": "555-0100",
+        "4 Prepared by Name": "Bo Chen",
+    }
+    filler.write_pdf(ICS_205A, typed, pdf_path)
+    answer = {"4 Prepared by Name": "", TABLE: [{"Name_Alphabetized": "Ana Diaz"}]}
+
+    with patch.object(filler, "call_model", return_value=json.dumps(answer)):
+        filler.fill(pdf_path, "Narrative text.", out_path)
+
+    fields = PdfReader(out_path).get_fields()
+    assert {name: fields[name]["/V"] for name in typed} == typed
+    assert fields["Name AlphabetizedRow2"]["/V"] == "Ana Diaz"
+
+
+def test_new_rows_go_into_the_free_rows_first():
+    tables = [{"name": "contacts", "columns": ["Name", "Phone"], "row_count": 2}]
+    groups = {"Name": ["Name1", "Name2"], "Phone": ["Phone1", "Phone2"]}
+    filled = {"Name1", "Phone1", "Urgent"}
+    ana, bo = {"Name": "Ana Diaz"}, {"Name": "Bo Chen", "Phone": "555-0100"}
+
+    values = template.expand_output({"contacts": [ana], "Urgent": "Off"}, tables, groups, filled)
+    assert values == {"Name2": "Ana Diaz", "Phone2": ""}
+
+    # No free row for Ana, and she must not get the phone number that was in row 1
+    values = template.expand_output({"contacts": [bo, ana]}, tables, groups, filled)
+    assert values == {"Name2": "Bo Chen", "Phone2": "555-0100", "Name1": "Ana Diaz", "Phone1": ""}
+
+
 def test_accented_text_keeps_the_font_of_the_form(tmp_path):
     out_path = tmp_path / "filled.pdf"
 

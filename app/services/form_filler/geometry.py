@@ -104,6 +104,11 @@ def drop_null_parents(page):
             node = _parent(node)
 
 
+def is_filled(widget):
+    """True when somebody already typed something into this box or ticked it."""
+    return str(_inherited(widget.annotation, "/V") or "").strip() not in ("", "/Off")
+
+
 def on_state(widget):
     """Name of the 'checked' appearance state, e.g. '/Yes'."""
     ap = widget.annotation.get("/AP")

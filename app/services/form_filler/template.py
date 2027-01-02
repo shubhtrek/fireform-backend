@@ -25,6 +25,9 @@ TYPE_TO_SCHEMA = {
     7: {"type": "string"},
 }
 
+# The answers for a box that the report says nothing about
+NO_ANSWER = ("", "Off", None)
+
 
 def _sanitize(text):
     """Turn printed column header text into a valid JSON property name."""
@@ -133,22 +136,44 @@ def build_schema(layout):
     return all_tables, all_groups, schema
 
 
-def expand_output(llm_output, tables, groups):
-    """Map array rows back to original widget field names."""
+def read_filled_fields(pdf_path):
+    """Names of the boxes that already have text or a tick, e.g. the hospitals of a station."""
+    return {
+        widget.field_name
+        for page in PdfReader(pdf_path).pages
+        for widget in geometry.page_widgets(page)
+        if geometry.is_filled(widget)
+    }
+
+
+def expand_output(llm_output, tables, groups, filled=frozenset()):
+    """Map array rows back to original widget field names.
+
+    filled are the boxes that already have something in the form. They stay when
+    the model has no answer for them, and its rows go into the free rows first.
+    """
     flat = {}
 
     for table_num, table in enumerate(tables):
         rows = llm_output.get(table["name"], [])
-        for i, row in enumerate(rows):
+        used = {
+            i for col in table["columns"] for i, name in enumerate(groups[col]) if name in filled
+        }
+        # Free rows first, a used one only when there is no other left
+        order = sorted(range(table["row_count"]), key=lambda i: i in used)
+        for i, row in zip(order, rows):
+            if i in used and all(value in NO_ANSWER for value in row.values()):
+                continue
             for col in table["columns"]:
-                if col in groups and i < len(groups[col]) and col in row:
+                if col in groups and i < len(groups[col]):
                     field_name = groups[col][i]
                     if not field_name.startswith("__empty_"):
-                        flat[field_name] = row[col]
+                        # A used row is replaced as a whole: no old phone number next to a new name
+                        flat[field_name] = row.get(col, "")
 
     table_names = {table["name"] for table in tables}
     for key, value in llm_output.items():
-        if key not in table_names:
+        if key not in table_names and not (key in filled and value in NO_ANSWER):
             flat[key] = value
 
     return flat
